@@ -218,6 +218,13 @@ fn case_operations() {
 }
 
 #[test]
+fn case_operations_consume_the_remaining_capture_once() {
+    assert_eq!(pattern(r"\L$1", "(ΟΣ)", true).replace_string("ΟΣ", false).as_deref(), Some("ος"));
+    assert_eq!(pattern(r"\u\L$1", "(aΟΣ)", true).replace_string("aΟΣ", false).as_deref(), Some("Aος"));
+    assert_eq!(pattern(r"\U\U\U$1-\l$2", "(a)(B)", true).replace_string("aB", false).as_deref(), Some("A-b"));
+}
+
+#[test]
 fn case_operations_no_false_positive() {
     assert_eq!(pattern("\\left $1", "(pattern)", true).replace_string("pattern", false).as_deref(), Some("\\left pattern"));
     assert_eq!(pattern("\\hi \\left $1", "(pattern)", true).replace_string("pattern", false).as_deref(), Some("\\hi \\left pattern"));

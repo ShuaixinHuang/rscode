@@ -459,7 +459,7 @@ fn replace_with_case_operations(text: &str, found: &TextMatch, replace_string: &
     let mut result = String::new();
     let mut index = 0;
     // `/([\s\S]*?)((?:\\[uUlL])+?|)(\$[0-9]+)([\s\S]*?)/g`: each `$n` with the case operations right before it.
-    while let Some((prefix_end, group_start, group_end)) = next_group_reference(&chars, index) {
+    'references: while let Some((prefix_end, group_start, group_end)) = next_group_reference(&chars, index) {
         let prefix: String = chars[index..prefix_end].iter().collect();
         let case_ops: Vec<char> = chars[prefix_end..group_start].iter().filter(|char| **char != '\\').copied().collect();
         let reference: String = chars[group_start..group_end].iter().collect();
@@ -472,26 +472,22 @@ fn replace_with_case_operations(text: &str, found: &TextMatch, replace_string: &
             continue;
         };
         result.push_str(&prefix);
-        let group: Vec<char> = group.chars().collect();
-        let mut position = 0;
-        while position < case_ops.len() {
-            match case_ops[position] {
+        let mut remaining = group.chars();
+        for op in case_ops {
+            match op {
                 'U' => {
-                    result.extend(group.iter().skip(position).flat_map(|char| char.to_uppercase()));
-                    position = group.len();
+                    result.push_str(&remaining.as_str().to_uppercase());
+                    continue 'references;
                 }
                 'L' => {
-                    result.extend(group.iter().skip(position).flat_map(|char| char.to_lowercase()));
-                    position = group.len();
+                    result.push_str(&remaining.as_str().to_lowercase());
+                    continue 'references;
                 }
-                'u' => result.extend(group.get(position).into_iter().flat_map(|char| char.to_uppercase())),
-                _ => result.extend(group.get(position).into_iter().flat_map(|char| char.to_lowercase())),
+                'u' => result.extend(remaining.next().into_iter().flat_map(char::to_uppercase)),
+                _ => result.extend(remaining.next().into_iter().flat_map(char::to_lowercase)),
             }
-            position += 1;
         }
-        if position < group.len() {
-            result.extend(&group[position..]);
-        }
+        result.push_str(remaining.as_str());
     }
     result.extend(&chars[index..]);
     js_replace(text, found, &result)
