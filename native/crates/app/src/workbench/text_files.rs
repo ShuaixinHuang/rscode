@@ -80,7 +80,7 @@ pub(super) enum SaveError {
 }
 
 /// `IFileStat` of a model's file as last read or written: its modification time and size (the etag's parts).
-type Stat = (SystemTime, u64);
+pub(super) type Stat = (SystemTime, u64);
 
 #[derive(Default)]
 pub(super) struct TextFiles {
@@ -1190,7 +1190,7 @@ fn write_elevated(path: &Path, bytes: &[u8], unlock: bool) -> Result<(), SaveErr
     }
 }
 
-fn stat(path: &Path) -> Option<Stat> {
+pub(super) fn stat(path: &Path) -> Option<Stat> {
     files::unc::check_unc_access(path).ok()?;
     let metadata = std::fs::metadata(path).ok()?;
     Some((metadata.modified().ok()?, metadata.len()))

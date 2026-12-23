@@ -174,9 +174,9 @@ impl Workbench {
         }
         let document = match (scheme, provider_content) {
             (config::service::layout::LAYOUT_SETTINGS_SCHEME, _) => self.layout_settings_document(path).map_err(|error| serialized_error(&error))?,
-            // The disk branch keeps the stat for the save conflict check. On Windows `uri_parts` leaves a
-            // `vscode-userdata` path as `/C:/...`, which only the provider can read.
-            (scheme, Value::Array(_)) if !on_disk(scheme) || (cfg!(windows) && scheme != "file") => {
+            // The disk branch keeps the stat for the save conflict check, but only when it reads the provider's file: a
+            // `vscode-userdata` path keeps its query, and on Windows its `/C:/...` form (`uri_parts`).
+            (scheme, Value::Array(_)) if !on_disk(scheme) || Path::new(&crate::uri::fs_path("file", uri["authority"].as_str().unwrap_or_default(), uri["path"].as_str().unwrap_or_default())) != path => {
                 let bytes: Vec<u8> = serde_json::from_value(provider_content.clone()).expect("bytes from main_thread.rs");
                 TextDocument::from_bytes(scheme, path, &bytes, requested, &self.languages, &self.settings.lock().unwrap())
             }
@@ -235,10 +235,15 @@ impl Workbench {
         if model.is_dirty() {
             return Err("Cannot re-open a dirty text document with different encoding. Save it first.".into());
         }
+        // Before the read, as `read_document_with_encoding`.
+        let stat = super::text_files::stat(path).filter(|_| on_disk(scheme));
         let bytes = match on_disk(scheme) {
             true => Some(std::fs::read(path).map_err(|error| format!("Unable to read file '{}' ({error})", path.display()))?),
             false => provider_bytes,
         };
+        if let Some(stat) = stat {
+            self.text_files.stats.insert((scheme.to_string(), path.to_path_buf()), stat);
+        }
         let settings = self.settings.lock().unwrap();
         let resource = on_disk(scheme).then_some(path);
         let detected = bytes.as_deref().and_then(|bytes| crate::encoding_guess::detect(bytes, &settings, resource, false));

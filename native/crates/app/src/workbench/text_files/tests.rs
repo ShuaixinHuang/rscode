@@ -173,6 +173,39 @@ fn saving_a_user_data_file_opened_by_the_host_detects_an_external_change(cx: &mu
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// The provider ignores a `vscode-userdata` query, which the model's path keeps.
+#[gpui::test]
+fn a_user_data_file_with_a_query_opens_with_the_providers_bytes(cx: &mut TestAppContext) {
+    let (dir, workbench, cx) = workbench_in("user-data-query", "{}", cx);
+    let mut uri = crate::editor::uri_value("vscode-userdata", &dir.join("User/snippets.json"));
+    uri["query"] = json!("v=1");
+    let lines = workbench.update(cx, |workbench, cx| {
+        workbench.try_open_document(&uri, &json!({}), &json!(b"one"), false, cx).unwrap();
+        let (scheme, path) = crate::workbench::host_requests::uri_parts(&uri).unwrap();
+        workbench.editors.model(scheme, &path).unwrap().document().lines.join("\n")
+    });
+    assert_eq!(lines, "one");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[gpui::test]
+fn saving_after_reopening_with_an_encoding_compares_with_the_file_read_then(cx: &mut TestAppContext) {
+    let (dir, workbench, cx) = workbench_in("encoding-save-stat", "{}", cx);
+    let file = dir.join("a.txt");
+    write_initial_version(&file);
+    let uri = crate::editor::uri_value("file", &file);
+    workbench.update(cx, |workbench, cx| workbench.try_open_document(&uri, &json!({}), &json!(null), false, cx).unwrap());
+    std::fs::write(&file, "changed elsewhere").unwrap();
+    workbench.update(cx, |workbench, cx| {
+        workbench.try_open_document(&uri, &json!({ "encoding": "iso88591" }), &json!(null), false, cx).unwrap();
+        let edits = json!([{ "resource": uri, "textEdit": { "text": "local" } }]);
+        workbench.apply_workspace_text_edits(&edits, &json!([]), files::operations::new_undo_group(), None, cx).unwrap();
+    });
+    run(&workbench, "workbench.files.action.saveModel", vec![uri], cx);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "local");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[gpui::test]
 fn saving_a_workspace_edit_to_a_closed_file_detects_an_external_change(cx: &mut TestAppContext) {
     let (dir, workbench, cx) = workbench_in("workspace-edit-save-conflict", "{}", cx);
