@@ -74,7 +74,7 @@ fn number_replace(value: &str, up: bool) -> Option<String> {
     if number == 0. && !up {
         return None;
     }
-    let decimals = value.len() as f64 - value.rfind('.').map_or(0., |dot| dot as f64 + 1.);
+    let decimals = value.rsplit_once('.').map_or(value, |(_, fraction)| fraction).encode_utf16().count() as f64;
     let precision = 10f64.powf(decimals);
     let stepped = (number * precision).floor() + if up { precision } else { -precision };
     Some(config::variables::js_number(stepped / precision))
@@ -82,6 +82,8 @@ fn number_replace(value: &str, up: bool) -> Option<String> {
 
 /// `Number(value)` where it equals `parseFloat(value)`: a decimal literal or `Infinity`, else none.
 fn js_number(value: &str) -> Option<f64> {
+    // ECMAScript whitespace includes the BOM but excludes NEXT LINE.
+    let value = value.trim_matches(|c: char| c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}'));
     let unsigned = value.strip_prefix(['+', '-']).unwrap_or(value);
     if unsigned == "Infinity" {
         return Some(if value.starts_with('-') { f64::NEG_INFINITY } else { f64::INFINITY });
@@ -139,6 +141,17 @@ mod tests {
         model.set_selections(vec![Selection { anchor: Position::new(0, anchor), head: Position::new(0, head) }]);
         model.in_place_replace(up, &Languages::new(&[]));
         (model.document().lines[0].clone(), model.selections[0])
+    }
+
+    #[test]
+    fn numeric_selections_accept_surrounding_javascript_whitespace() {
+        let selected = Selection { anchor: Position::new(0, 2), head: Position::new(0, 4) };
+        assert_eq!(replace("id41 ", 2, 5, true), ("id42".into(), selected));
+        assert_eq!(next_value("1.5\t", true).as_deref(), Some("2.5"));
+        assert_eq!(next_value("\u{feff}42\u{a0}", true).as_deref(), Some("43"));
+        for invalid in ["9\u{85}", "4 1", "true ", "   ", "41abc"] {
+            assert_eq!(next_value(invalid, true), None, "{invalid:?}");
+        }
     }
 
     #[test]
