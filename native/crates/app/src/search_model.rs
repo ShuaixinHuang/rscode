@@ -473,7 +473,8 @@ fn replace_with_case_operations(text: &str, found: &TextMatch, replace_string: &
         };
         result.push_str(&prefix);
         let mut remaining = group.chars();
-        for op in case_ops {
+        let mut ops = case_ops.into_iter().peekable();
+        while let Some(op) = ops.next() {
             match op {
                 'U' => {
                     result.push_str(&remaining.as_str().to_uppercase());
@@ -483,8 +484,19 @@ fn replace_with_case_operations(text: &str, found: &TextMatch, replace_string: &
                     result.push_str(&remaining.as_str().to_lowercase());
                     continue 'references;
                 }
-                'u' => result.extend(remaining.next().into_iter().flat_map(char::to_uppercase)),
-                _ => result.extend(remaining.next().into_iter().flat_map(char::to_lowercase)),
+                _ => {
+                    let Some(ch) = remaining.next() else { break };
+                    if ch.len_utf16() == 2 {
+                        // replace.ts applies single-unit operations to each surrogate separately.
+                        // Neither can change case. A following U or L still acts on the suffix.
+                        result.push(ch);
+                        let _ = ops.next_if(|&next| matches!(next, 'u' | 'l'));
+                    } else if op == 'u' {
+                        result.extend(ch.to_uppercase());
+                    } else {
+                        result.extend(ch.to_lowercase());
+                    }
+                }
             }
         }
         result.push_str(remaining.as_str());
