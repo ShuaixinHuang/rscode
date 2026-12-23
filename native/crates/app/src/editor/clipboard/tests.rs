@@ -271,6 +271,17 @@ fn tokenize_line_to_html_handles_spaces_35954() {
 }
 
 #[test]
+fn tokenize_line_to_html_counts_both_units_of_an_emoji_before_a_tab() {
+    for (prefix, spaces) in [("😀", "  "), ("😀ab", "    "), ("中", "  "), ("ab", "  ")] {
+        let text = format!("{prefix}\tx");
+        let end = text.chars().count();
+        let html = |start| tokenize_line_to_html(&text, &[token(end, 1, 0)], &color_map(), start, end, 4, false);
+        assert_eq!(html(0), format!("<div><span style=\"color: #000000;\">{prefix}{spaces}x</span></div>"));
+        assert_eq!(html(end - 2), format!("<div><span style=\"color: #000000;\">{spaces}x</span></div>"));
+    }
+}
+
+#[test]
 fn tokenize_line_to_html_with_tabs_and_a_start_offset_263387() {
     let tokens = [token(1, 1, 0), token(2, 3, 0), token(3, 1, 0), token(4, 4, 0)];
     let html = |start| tokenize_line_to_html("\ta\tb", &tokens, &color_map(), start, 4, 4, true);

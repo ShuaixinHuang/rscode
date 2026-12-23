@@ -122,7 +122,8 @@ pub fn tokenize_line_to_html(text: &str, tokens: &[HtmlToken], color_map: &[Stri
         let mut part = String::new();
         while char_index < token.end && char_index < end_offset {
             let c = chars[char_index];
-            width += if is_full_width_character(c as u32) { 2 } else if c == '\t' { 0 } else { 1 };
+            // tokenizeLineToHTML measures tab stops in UTF-16 units, even before the selection starts.
+            width += if is_full_width_character(c as u32) { 2 } else if c == '\t' { 0 } else { c.len_utf16() };
             if char_index < start_offset {
                 if c == '\t' {
                     width += tab_size - width % tab_size;
