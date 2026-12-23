@@ -41,7 +41,10 @@ pub fn expand(template: &str, line_indent: &str, adjust_indentation: bool, inden
     let chars: Vec<char> = template.chars().collect();
     let mut position = 0;
     let mut markers = parse(&chars, &mut position, false);
-    fill_in_placeholders(&mut markers);
+    if fill_in_placeholders(&mut markers).is_none() {
+        // An excessive expansion must not insert a partially expanded snippet.
+        markers = vec![Marker::Text(template.to_owned())];
+    }
     if has_placeholders(&markers) && !has_final_tabstop(&markers) {
         markers.push(Marker::Placeholder { index: 0, children: Vec::new(), transform: None });
     }
@@ -173,10 +176,12 @@ fn take_while(chars: &[char], position: &mut usize, accept: impl Fn(char) -> boo
 }
 
 /// `parseFragment`: the first placeholder of an index with a value gives it to all the others of that index.
-fn fill_in_placeholders(markers: &mut [Marker]) {
+fn fill_in_placeholders(markers: &mut [Marker]) -> Option<()> {
     let mut values = HashMap::new();
     collect_values(markers, &mut values);
-    fill(markers, &values);
+    // Keep the cost of materializing mirrors bounded even when every default doubles the previous one.
+    let mut remaining = 8 * 1024 * 1024;
+    fill(markers, &values, &mut HashSet::new(), false, &mut remaining)
 }
 
 fn collect_values(markers: &mut [Marker], values: &mut HashMap<u32, Vec<Marker>>) {
@@ -203,28 +208,48 @@ fn collect_values(markers: &mut [Marker], values: &mut HashMap<u32, Vec<Marker>>
     }
 }
 
-fn fill(markers: &mut [Marker], values: &HashMap<u32, Vec<Marker>>) {
+/// `fillInIncompletePlaceholder` follows references within a copy, stopping only at indices already on
+/// that path. Variable defaults and the final tab stop can contain references of their own.
+fn fill(markers: &mut [Marker], values: &HashMap<u32, Vec<Marker>>, stack: &mut HashSet<u32>, copied: bool, remaining: &mut usize) -> Option<()> {
     for marker in markers {
         match marker {
-            Marker::Placeholder { index, children, .. } if children.is_empty() => {
-                fill_placeholder(*index, children, values, &mut HashSet::new());
+            Marker::Placeholder { index, children, .. } if *index != 0 && (copied || children.is_empty()) => {
+                let Some(value) = values.get(index) else { continue };
+                if copied && !stack.insert(*index) {
+                    continue;
+                }
+                if stack.len() > 64 {
+                    return None;
+                }
+                charge_copy(value, remaining)?;
+                children.clone_from(value);
+                fill(children, values, stack, true, remaining)?;
+                if copied {
+                    stack.remove(index);
+                }
             }
-            Marker::Placeholder { children, .. } | Marker::Variable { children, .. } => fill(children, values),
+            Marker::Placeholder { children, .. } | Marker::Variable { children, .. } => fill(children, values, stack, copied, remaining)?,
             Marker::Text(_) | Marker::Choice(_) => {}
         }
     }
+    Some(())
 }
 
-/// `fillInIncompletePlaceholder`: stop cycles on this path, but let siblings refer to the same placeholder.
-fn fill_placeholder(index: u32, children: &mut Vec<Marker>, values: &HashMap<u32, Vec<Marker>>, stack: &mut HashSet<u32>) {
-    let Some(value) = values.get(&index) else { return };
-    children.clone_from(value);
-    for child in children {
-        if let Marker::Placeholder { index, children, .. } = child && stack.insert(*index) {
-            fill_placeholder(*index, children, values, stack);
-            stack.remove(index);
+/// Charge the marker tree and its text before cloning, including repeated siblings with no visible text.
+fn charge_copy(markers: &[Marker], remaining: &mut usize) -> Option<()> {
+    *remaining = remaining.checked_sub(std::mem::size_of_val(markers))?;
+    for marker in markers {
+        match marker {
+            Marker::Text(text) => *remaining = remaining.checked_sub(text.len())?,
+            Marker::Choice(options) => {
+                for option in options {
+                    *remaining = remaining.checked_sub(option.len())?;
+                }
+            }
+            Marker::Placeholder { children, .. } | Marker::Variable { children, .. } => charge_copy(children, remaining)?,
         }
     }
+    Some(())
 }
 
 /// The variables of a template, for snippetsFile.ts `SnippetBodyInsights`: like upstream, a variable's default is
@@ -440,6 +465,25 @@ mod tests {
         assert_eq!(plain("${1:prog}: ${3:${2:$1.cc}.33} - $2 $3").0, "prog: prog.cc.33 - prog.cc prog.cc.33");
         assert_eq!(plain("${1:$2.one} <> ${2:$1.two}").0, ".two.one.two.one <> .one.two.one.two");
         assert_eq!(plain("${1:x} ${2:$1-$1} $2").0, "x x-x x-x");
+    }
+
+    #[test]
+    fn mirrored_placeholders_keep_references_inside_variable_defaults_and_final_stops() {
+        assert_eq!(plain("${1:x} ${2:${NOPE:$1}} ${2:x}").0, "x x x");
+        assert_eq!(plain("${1:x} ${2:${0:$1}} ${2:x}").0, "x x x");
+    }
+
+    #[test]
+    fn excessive_mirror_expansion_keeps_the_template_intact() {
+        let mut template = String::from("${1:x}");
+        for index in 2..=20 {
+            let previous = index - 1;
+            template.push_str(&format!("${{{index}:${previous}${previous}}}"));
+        }
+        template.push_str("$20");
+        let snippet = expanded(&template);
+        assert_eq!(snippet.text, template);
+        assert!(snippet.stops.is_empty());
     }
 
     #[test]
