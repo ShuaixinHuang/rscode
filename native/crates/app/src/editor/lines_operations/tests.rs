@@ -348,6 +348,16 @@ fn join_lines_inserts_a_space_if_necessary() {
 }
 
 #[test]
+fn join_lines_clamps_a_selection_ending_in_removed_indentation() {
+    for (line, column, joined, expected) in [("        word", 2, "a word", 1), ("        ", 2, "a", 1), ("        word", 11, "a word", 5)] {
+        let mut model = with_selections(&["a", line], &[(1, 1, 2, column)]);
+        model.join_lines();
+        assert_eq!(text_of(&model), joined);
+        assert_eq!(selections(&model), [(1, 1, 1, expected)]);
+    }
+}
+
+#[test]
 fn join_lines_at_the_end_of_document() {
     // #50471
     let mut model = with_selections(&["hello", "world"], &[(2, 1, 2, 1)]);

@@ -313,7 +313,7 @@ impl OpenEditor {
         for selection in reduced {
             let (start, end) = (selection.start(), selection.end());
             let start_line = start.line;
-            let end_offset_from_line_end = cursor::line_len(lines, end.line) as isize - end.column as isize - 1;
+            let suffix_len = cursor::line_len(lines, end.line).saturating_sub(end.column);
             let end_line = match selection.is_empty() || start.line == end.line {
                 true if start.line + 1 < lines.len() => start_line + 1,
                 true => start.line,
@@ -343,7 +343,7 @@ impl OpenEditor {
                     (false, true) => Selection { anchor: Position::new(start.line - line_offset, start.column), head: Position::new(end.line - line_offset, end.column) },
                     (false, false) => Selection {
                         anchor: Position::new(start.line - line_offset, start.column),
-                        head: Position::new(start.line - line_offset, (joined_len as isize - end_offset_from_line_end - 1) as usize),
+                        head: Position::new(start.line - line_offset, joined_len.saturating_sub(suffix_len)),
                     },
                 };
                 edits.push((delete.0, delete.1, joined, false));
