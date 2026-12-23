@@ -5,7 +5,7 @@ use onig::{Regex, RegexOptions, Syntax};
 #[derive(Clone, Debug, PartialEq)]
 pub struct Transform {
     source: String,
-    ignore_case: bool,
+    regex_options: RegexOptions,
     global: bool,
     format: Vec<Format>,
 }
@@ -65,7 +65,18 @@ pub(super) fn parse(chars: &[char], position: &mut usize) -> Option<Transform> {
         *position += 1;
     }
     *position += 1;
-    let transform = Transform { source, ignore_case: options.contains('i'), global: options.contains('g'), format };
+    let mut regex_options = RegexOptions::REGEX_OPTION_NONE;
+    if options.contains('i') {
+        regex_options |= RegexOptions::REGEX_OPTION_IGNORECASE;
+    }
+    // Ruby syntax anchors per line by default. JavaScript enables that with m, and dot-all with s.
+    if !options.contains('m') {
+        regex_options |= RegexOptions::REGEX_OPTION_SINGLELINE;
+    }
+    if options.contains('s') {
+        regex_options |= RegexOptions::REGEX_OPTION_MULTILINE;
+    }
+    let transform = Transform { source, regex_options, global: options.contains('g'), format };
     transform.regex().is_some().then_some(transform)
 }
 
@@ -161,8 +172,7 @@ fn take_while(chars: &[char], position: &mut usize, accept: impl Fn(char) -> boo
 
 impl Transform {
     fn regex(&self) -> Option<Regex> {
-        let options = if self.ignore_case { RegexOptions::REGEX_OPTION_IGNORECASE } else { RegexOptions::REGEX_OPTION_NONE };
-        Regex::with_options(&self.source, options, Syntax::default()).ok()
+        Regex::with_options(&self.source, self.regex_options, Syntax::default()).ok()
     }
 
     /// `Transform.resolve`: `value.replace(regexp, ...)`, every match with `g`; no match runs the else branches.
@@ -291,6 +301,15 @@ mod tests {
         assert_eq!(transform("(.*)/${1:+yes}/}").resolve("x"), "yes");
         assert_eq!(transform("(.*)/${1:?yes:no}/}").resolve(""), "no");
         assert_eq!(transform("(x)?/${1:-else}/}").resolve(""), "else");
+    }
+
+    #[test]
+    fn multiline_anchors_and_dot_all_are_independent() {
+        assert_eq!(transform("^x/Z/g}").resolve("x\nx"), "Z\nx");
+        assert_eq!(transform("^x/Z/gm}").resolve("x\nx"), "Z\nZ");
+        assert_eq!(transform("a.b/X/}").resolve("a\nb"), "a\nb");
+        assert_eq!(transform("a.b/X/s}").resolve("a\nb"), "X");
+        assert_eq!(transform("^a.b$/X/gims}").resolve("A\nb\na\nB"), "X\nX");
     }
 
     #[test]
