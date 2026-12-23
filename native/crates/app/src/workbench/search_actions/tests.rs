@@ -99,8 +99,13 @@ fn missing_open_editor_folder_is_the_search_error(cx: &mut TestAppContext) {
     std::fs::remove_dir_all(&outside).unwrap();
 
     let config = crate::search_editor::SearchConfiguration { query: "alpha".into(), only_open_editors: true, ..Default::default() };
-    let error = workbench.read_with(cx, |workbench, _| workbench.text_query(&config)).unwrap_err();
-    assert_eq!(error, format!("Search path not found: {}", outside.display()));
+    let expected = format!("Search path not found: {}", outside.display());
+    workbench.update(cx, |workbench, _| {
+        assert_eq!(workbench.text_query(&config).unwrap_err(), expected);
+        // A window with no workspace used to index an empty folder list on this error path.
+        workbench.folder = None;
+        assert_eq!(workbench.text_query(&config).unwrap_err(), expected);
+    });
     std::fs::remove_dir_all(dir).unwrap();
 }
 
