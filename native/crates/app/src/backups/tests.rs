@@ -87,6 +87,23 @@ fn too_large_meta_is_left_out() {
 }
 
 #[test]
+fn restore_keeps_the_contents_and_stat_of_a_backup_without_a_type_id() {
+    let home = home("untyped");
+    let resource = file("/notes.txt");
+    let path = backup_path(&home, &resource, "");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    for meta in [json!({ "mtime": 7, "size": 42, "etag": "abc" }), json!({})] {
+        std::fs::write(&path, format!("file:///notes.txt {meta}\nunsaved\ntext")).unwrap();
+        let backup = resolve(&path).unwrap();
+        assert_eq!(backup.resource, resource);
+        assert!(backup.type_id.is_empty());
+        assert_eq!(backup.meta, Some(meta));
+        assert_eq!(backup.content, b"unsaved\ntext".to_vec());
+    }
+    std::fs::remove_dir_all(home).unwrap();
+}
+
+#[test]
 fn broken_meta_and_invalid_backups() {
     let home = home("broken");
     let path = backup_path(&home, &file("/foo"), "");

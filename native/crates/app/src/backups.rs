@@ -116,16 +116,14 @@ pub fn resolve(path: &Path) -> Option<Backup> {
 }
 
 /// `parsePreambleMeta`: the type id (empty without one) and the JSON without it, `None` when that leaves nothing
-/// or it does not parse.
+/// or it does not parse. Metadata without a type id belongs to an untyped working copy.
 fn parse_meta(raw: &str) -> (String, Option<Value>) {
     let Ok(Value::Object(mut meta)) = serde_json::from_str::<Value>(raw) else { return (String::new(), None) };
-    let type_id = match meta.get("typeId") {
-        Some(Value::String(type_id)) => type_id.clone(),
-        _ => String::new(),
+    let Some(Value::String(type_id)) = meta.get("typeId") else {
+        return (String::new(), Some(Value::Object(meta)));
     };
-    if meta["typeId"].is_string() {
-        meta.remove("typeId");
-    }
+    let type_id = type_id.clone();
+    meta.remove("typeId");
     (type_id, (!meta.is_empty()).then_some(Value::Object(meta)))
 }
 
