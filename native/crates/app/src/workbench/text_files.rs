@@ -225,12 +225,17 @@ impl Workbench {
 
     /// A model of a disk provider's resource (`on_disk`), its stat kept for the save conflict check.
     pub(super) fn read_document(&mut self, scheme: &str, path: &Path) -> std::io::Result<TextDocument> {
+        self.read_document_with_encoding(scheme, path, None)
+    }
+
+    /// A file resolved without a tab still needs the stat of the bytes it was opened with.
+    pub(super) fn read_document_with_encoding(&mut self, scheme: &str, path: &Path, requested: Option<&str>) -> std::io::Result<TextDocument> {
         files::unc::check_unc_access(path)?;
         let bytes = std::fs::read(path)?;
         if let Some(stat) = stat(path) {
             self.text_files.stats.insert((scheme.to_string(), path.to_path_buf()), stat);
         }
-        Ok(TextDocument::from_bytes(scheme, path, &bytes, None, &self.languages, &self.settings.lock().unwrap()))
+        Ok(TextDocument::from_bytes(scheme, path, &bytes, requested, &self.languages, &self.settings.lock().unwrap()))
     }
 
     /// A file editor's model as `TextFileEditor.setInput` resolves it: a file over `workbench.editorLargeFileConfirmation`
