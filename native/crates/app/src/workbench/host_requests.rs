@@ -236,7 +236,7 @@ impl Workbench {
             return Err("Cannot re-open a dirty text document with different encoding. Save it first.".into());
         }
         // Before the read, as `read_document_with_encoding`.
-        let stat = super::text_files::stat(path).filter(|_| on_disk(scheme));
+        let stat = on_disk(scheme).then(|| super::text_files::stat(path)).flatten();
         let bytes = match on_disk(scheme) {
             true => Some(std::fs::read(path).map_err(|error| format!("Unable to read file '{}' ({error})", path.display()))?),
             false => provider_bytes,
