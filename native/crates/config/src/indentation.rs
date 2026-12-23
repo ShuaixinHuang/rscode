@@ -5,6 +5,8 @@
 
 use std::path::Path;
 
+use serde_json::Value;
+
 use crate::configuration::{Configuration, Overrides};
 
 /// The `editor.*` values of `getCreationOptions(language, resource)` that decide a model's indentation.
@@ -17,17 +19,38 @@ pub struct CreationOptions {
     pub detect_indentation: bool,
 }
 
-/// `getCreationOptions` for a file and its language, validated as EditorOptions does: `tabSize` clamped to
-/// 1..=100, a wrong type falls back to the default.
+/// modelService.ts `_readModelOptions` for a file and its language.
 pub fn creation_options(configuration: &Configuration, resource: &Path, language_id: &str) -> CreationOptions {
     let overrides = Overrides { resource: Some(resource), override_identifier: Some(language_id) };
     let editor = configuration.get_value(Some("editor"), &overrides).expect("editor.* settings are registered");
+    let enabled = |key: &str| match editor.get(key) {
+        None => true,
+        Some(Value::Null) => false,
+        Some(Value::Bool(value)) => *value,
+        Some(Value::Number(number)) => number.as_f64() != Some(0.),
+        Some(Value::String(text)) => !text.is_empty() && text != "false",
+        Some(Value::Array(_) | Value::Object(_)) => true,
+    };
     CreationOptions {
-        tab_size: editor["tabSize"].as_f64().map_or(4, |size| size.clamp(1., 100.) as usize),
-        indent_size: editor["indentSize"].as_f64().map(|size| size.clamp(1., 100.) as usize),
-        insert_spaces: editor["insertSpaces"].as_bool().unwrap_or(true),
-        detect_indentation: editor["detectIndentation"].as_bool().unwrap_or(true),
+        tab_size: indentation_size(&editor["tabSize"]).unwrap_or(4),
+        indent_size: indentation_size(&editor["indentSize"]),
+        insert_spaces: enabled("insertSpaces"),
+        detect_indentation: enabled("detectIndentation"),
     }
+}
+
+/// editorOptions.ts `clampedInt`: a string starts with a signed decimal integer or falls back to the default.
+fn indentation_size(value: &Value) -> Option<usize> {
+    let size = match value {
+        Value::String(text) => {
+            let text = text.trim_start_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
+            let sign = usize::from(text.starts_with(['+', '-']));
+            let digits = text[sign..].bytes().take_while(u8::is_ascii_digit).count();
+            text[..sign + digits].parse::<f64>().ok()?
+        }
+        _ => value.as_f64()?,
+    };
+    Some(size.clamp(1., 100.) as usize)
 }
 
 /// The indentation of a model of `lines`: guessed from the configured values when `editor.detectIndentation` is on.
@@ -113,4 +136,27 @@ fn spaces_diff(a: &[u16], a_length: usize, b: &[u16], b_length: usize) -> (usize
         return (spaces / tabs_diff, false);
     }
     (0, false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn model_creation_reads_string_indentation_options() {
+        let read = |editor| {
+            let mut config = Configuration::default();
+            config.defaults.set_value("editor", editor);
+            let options = creation_options(&config, Path::new("/src/main.rs"), "rust");
+            (options.tab_size, options.indent_size, options.insert_spaces, options.detect_indentation)
+        };
+        assert_eq!(
+            read(json!({ "tabSize": "  +2px", "indentSize": "8.5", "insertSpaces": "false", "detectIndentation": "false" })),
+            (2, Some(8), false, false)
+        );
+        assert_eq!(read(json!({ "tabSize": "bad", "indentSize": "tabSize" })), (4, None, true, true));
+        assert_eq!(read(json!({ "tabSize": "0", "indentSize": "500", "insertSpaces": 0, "detectIndentation": null })), (1, Some(100), false, false));
+        assert_eq!(read(json!({ "tabSize": 6, "indentSize": 3, "insertSpaces": false })), (6, Some(3), false, true));
+    }
 }
