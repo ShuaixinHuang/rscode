@@ -78,6 +78,26 @@ fn pick_active_item_is_honored() {
     assert_eq!(labels(&input, &input.selected_handles()), ["foo"]);
 }
 
+/// quickInput.ts `onDidChangeSelection` accepts items with `pickable: false` even in a multi-select pick.
+#[test]
+fn clicking_a_folder_in_a_multi_file_pick_accepts_it_without_checking_it() {
+    let mut input = QuickInput::new(1, Kind::QuickPick);
+    input.can_select_many = true;
+    input.set_items(vec![
+        Entry::Item(Item { handle: 0, label: "a.txt".into(), ..Item::default() }),
+        Entry::Item(Item { handle: 1, label: "..".into(), pickable: false, ..Item::default() }),
+    ]);
+    input.show();
+    input.events.clear();
+
+    input.click_row(0);
+    assert_eq!(drain(&mut input), [r#"selection ["a.txt"]"#]);
+    input.click_row(1);
+    assert_eq!(drain(&mut input), [r#"active [".."]"#, r#"selection [".."]"#, "accept"]);
+    assert_eq!(input.checked_count(), 1);
+    assert_eq!(input.selected_handles(), [1]);
+}
+
 #[test]
 fn selected_items_do_not_hang_over_to_the_next_set_of_items() {
     let mut input = pick(&["step 1"]);

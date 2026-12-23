@@ -592,15 +592,14 @@ impl QuickInput {
         }
     }
 
-    /// A click on a row: its checkbox with checkboxes, else the list selection.
+    /// A click toggles a checkbox or selects the row. A folder in a multi-file dialog
+    /// has no checkbox: selecting it lets the dialog navigate into it.
     pub fn click_row(&mut self, row: usize) {
         // quickInputList.ts `_registerOnContainerClick`: a click fires `onLeave`, which focuses the input box.
         self.list_focused = false;
-        if self.can_select_many {
-            if self.rows[row].item.pickable {
-                self.rows[row].checked = !self.rows[row].checked;
-                self.on_checked_change();
-            }
+        if self.can_select_many && self.rows[row].item.pickable {
+            self.rows[row].checked = !self.rows[row].checked;
+            self.on_checked_change();
             return;
         }
         self.focused = Some(row);
