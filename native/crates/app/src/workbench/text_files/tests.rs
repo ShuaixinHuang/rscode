@@ -153,7 +153,8 @@ fn saving_a_file_first_opened_in_a_diff_detects_an_external_change(cx: &mut Test
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-/// The host sends the bytes of a `vscode-userdata` file along; its stat must still be kept.
+/// The host sends the bytes of a `vscode-userdata` file along; its stat must still be kept (`try_open_document`: not on Windows).
+#[cfg(not(windows))]
 #[gpui::test]
 fn saving_a_user_data_file_opened_by_the_host_detects_an_external_change(cx: &mut TestAppContext) {
     let (dir, workbench, cx) = workbench_in("user-data-save-conflict", "{}", cx);

@@ -174,7 +174,9 @@ impl Workbench {
         }
         let document = match (scheme, provider_content) {
             (config::service::layout::LAYOUT_SETTINGS_SCHEME, _) => self.layout_settings_document(path).map_err(|error| serialized_error(&error))?,
-            (scheme, Value::Array(_)) if !on_disk(scheme) => {
+            // The disk branch keeps the stat for the save conflict check. On Windows `uri_parts` leaves a
+            // `vscode-userdata` path as `/C:/...`, which only the provider can read.
+            (scheme, Value::Array(_)) if !on_disk(scheme) || (cfg!(windows) && scheme != "file") => {
                 let bytes: Vec<u8> = serde_json::from_value(provider_content.clone()).expect("bytes from main_thread.rs");
                 TextDocument::from_bytes(scheme, path, &bytes, requested, &self.languages, &self.settings.lock().unwrap())
             }
