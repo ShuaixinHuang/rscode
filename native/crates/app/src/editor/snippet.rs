@@ -176,17 +176,26 @@ fn take_while(chars: &[char], position: &mut usize, accept: impl Fn(char) -> boo
 fn fill_in_placeholders(markers: &mut [Marker]) {
     let mut values = HashMap::new();
     collect_values(markers, &mut values);
-    fill(markers, &values, &mut HashSet::new());
+    fill(markers, &values);
 }
 
-fn collect_values(markers: &[Marker], values: &mut HashMap<u32, Vec<Marker>>) {
+fn collect_values(markers: &mut [Marker], values: &mut HashMap<u32, Vec<Marker>>) {
     for marker in markers {
         match marker {
             Marker::Placeholder { index, children, .. } => {
-                if *index != 0 && !children.is_empty() {
-                    values.entry(*index).or_insert_with(|| children.clone());
-                }
+                let repeated = if *index == 0 || children.is_empty() {
+                    false
+                } else if let std::collections::hash_map::Entry::Vacant(entry) = values.entry(*index) {
+                    entry.insert(children.clone());
+                    false
+                } else {
+                    true
+                };
+                // Even a discarded default can contain the first definition of a nested placeholder.
                 collect_values(children, values);
+                if repeated {
+                    children.clear();
+                }
             }
             Marker::Variable { children, .. } => collect_values(children, values),
             Marker::Text(_) | Marker::Choice(_) => {}
@@ -194,13 +203,13 @@ fn collect_values(markers: &[Marker], values: &mut HashMap<u32, Vec<Marker>>) {
     }
 }
 
-fn fill(markers: &mut [Marker], values: &HashMap<u32, Vec<Marker>>, defined: &mut HashSet<u32>) {
+fn fill(markers: &mut [Marker], values: &HashMap<u32, Vec<Marker>>) {
     for marker in markers {
         match marker {
-            Marker::Placeholder { index, children, .. } if *index != 0 && (children.is_empty() || !defined.insert(*index)) => {
+            Marker::Placeholder { index, children, .. } if children.is_empty() => {
                 fill_placeholder(*index, children, values, &mut HashSet::new());
             }
-            Marker::Placeholder { children, .. } | Marker::Variable { children, .. } => fill(children, values, defined),
+            Marker::Placeholder { children, .. } | Marker::Variable { children, .. } => fill(children, values),
             Marker::Text(_) | Marker::Choice(_) => {}
         }
     }
@@ -421,6 +430,7 @@ mod tests {
         // snippetParser.test.ts #31040
         assert_eq!(plain("${1:foo}-abc-${1:bar}").0, "foo-abc-foo");
         assert_eq!(plain("${1}-abc-${1:foo}").0, "foo-abc-foo");
+        assert_eq!(plain("${1:first} ${1:${2:second}} ${2:third} $2").0, "first first second second");
     }
 
     #[test]
