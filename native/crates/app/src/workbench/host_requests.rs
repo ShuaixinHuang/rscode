@@ -174,7 +174,7 @@ impl Workbench {
         }
         let document = match (scheme, provider_content) {
             (config::service::layout::LAYOUT_SETTINGS_SCHEME, _) => self.layout_settings_document(path).map_err(|error| serialized_error(&error))?,
-            (_, Value::Array(_)) => {
+            (scheme, Value::Array(_)) if !on_disk(scheme) => {
                 let bytes: Vec<u8> = serde_json::from_value(provider_content.clone()).expect("bytes from main_thread.rs");
                 TextDocument::from_bytes(scheme, path, &bytes, requested, &self.languages, &self.settings.lock().unwrap())
             }

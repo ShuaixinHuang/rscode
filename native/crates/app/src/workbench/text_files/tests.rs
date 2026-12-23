@@ -153,6 +153,25 @@ fn saving_a_file_first_opened_in_a_diff_detects_an_external_change(cx: &mut Test
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+/// The host sends the bytes of a `vscode-userdata` file along; its stat must still be kept.
+#[gpui::test]
+fn saving_a_user_data_file_opened_by_the_host_detects_an_external_change(cx: &mut TestAppContext) {
+    let (dir, workbench, cx) = workbench_in("user-data-save-conflict", "{}", cx);
+    let file = dir.join("User/snippets.json");
+    write_initial_version(&file);
+    let uri = crate::editor::uri_value("vscode-userdata", &file);
+    workbench.update(cx, |workbench, cx| {
+        workbench.try_open_document(&uri, &json!({}), &json!(b"one"), false, cx).unwrap();
+        let edits = json!([{ "resource": uri, "textEdit": { "text": "local-one" } }]);
+        workbench.apply_workspace_text_edits(&edits, &json!([]), files::operations::new_undo_group(), None, cx).unwrap();
+    });
+    std::fs::write(&file, "changed elsewhere").unwrap();
+    run(&workbench, "workbench.files.action.saveModel", vec![uri], cx);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "changed elsewhere");
+    assert_save_conflict(&workbench, cx);
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 #[gpui::test]
 fn saving_a_workspace_edit_to_a_closed_file_detects_an_external_change(cx: &mut TestAppContext) {
     let (dir, workbench, cx) = workbench_in("workspace-edit-save-conflict", "{}", cx);

@@ -231,8 +231,10 @@ impl Workbench {
     /// A file resolved without a tab still needs the stat of the bytes it was opened with.
     pub(super) fn read_document_with_encoding(&mut self, scheme: &str, path: &Path, requested: Option<&str>) -> std::io::Result<TextDocument> {
         files::unc::check_unc_access(path)?;
+        // Before the read: a write in between then fails the next save instead of being overwritten.
+        let stat = stat(path);
         let bytes = std::fs::read(path)?;
-        if let Some(stat) = stat(path) {
+        if let Some(stat) = stat {
             self.text_files.stats.insert((scheme.to_string(), path.to_path_buf()), stat);
         }
         Ok(TextDocument::from_bytes(scheme, path, &bytes, requested, &self.languages, &self.settings.lock().unwrap()))
