@@ -22,6 +22,8 @@ pub struct FindModel {
     pub range_highlight: Option<Range<Position>>,
     /// The find scope decorations as model offsets, so they follow edits.
     scopes: Vec<[usize; 2]>,
+    /// An EOL change has no text edits. Decode existing scopes with their old width until set re-encodes them.
+    scope_eol_len: usize,
     /// Where the next search starts: the cursor when it last moved by the user or an edit.
     start_position: Position,
     /// `editor.find.cursorMoveOnType`.
@@ -67,7 +69,7 @@ impl FindModel {
     }
 
     pub fn find_scopes(&self, editor: &OpenEditor) -> Option<Vec<Range<Position>>> {
-        let (lines, eol_len) = (&editor.document().lines, editor.document().eol.len());
+        let (lines, eol_len) = (&editor.document().lines, self.scope_eol_len);
         let scopes: Vec<_> = self.scopes.iter().map(|&[start, end]| document_position(lines, eol_len, start)..document_position(lines, eol_len, end)).collect();
         (!scopes.is_empty()).then_some(scopes)
     }
@@ -126,6 +128,7 @@ impl FindModel {
         self.highlighted = None;
         self.range_highlight = None;
         let (lines, eol_len) = (&editor.document().lines, editor.document().eol.len());
+        self.scope_eol_len = eol_len;
         self.scopes = scopes.into_iter().flatten().map(|scope| [document_offset(lines, eol_len, scope.start), document_offset(lines, eol_len, scope.end)]).collect();
     }
 
