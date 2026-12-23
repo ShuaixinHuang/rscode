@@ -173,6 +173,29 @@ fn saving_a_user_data_file_opened_by_the_host_detects_an_external_change(cx: &mu
     std::fs::remove_dir_all(dir).unwrap();
 }
 
+#[cfg(not(windows))]
+#[gpui::test]
+fn saving_after_a_provider_save_compares_with_the_version_it_wrote(cx: &mut TestAppContext) {
+    let (dir, workbench, cx) = workbench_in("user-data-provider-save", "{}", cx);
+    let file = dir.join("User/snippets.json");
+    write_initial_version(&file);
+    let uri = crate::editor::uri_value("vscode-userdata", &file);
+    let edit = |text: &str, workbench: &mut Workbench, cx: &mut gpui::Context<Workbench>| {
+        let edits = json!([{ "resource": uri, "textEdit": { "text": text } }]);
+        workbench.apply_workspace_text_edits(&edits, &json!([]), files::operations::new_undo_group(), None, cx).unwrap();
+    };
+    workbench.update(cx, |workbench, cx| {
+        workbench.try_open_document(&uri, &json!({}), &json!(b"one"), false, cx).unwrap();
+        edit("saved by the provider", workbench, cx);
+        std::fs::write(&file, "saved by the provider").unwrap();
+        workbench.provider_saved(&uri, cx).unwrap();
+        edit("local", workbench, cx);
+    });
+    run(&workbench, "workbench.files.action.saveModel", vec![uri.clone()], cx);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "local");
+    std::fs::remove_dir_all(dir).unwrap();
+}
+
 /// The provider ignores a `vscode-userdata` query, which the model's path keeps.
 #[gpui::test]
 fn a_user_data_file_with_a_query_opens_with_the_providers_bytes(cx: &mut TestAppContext) {

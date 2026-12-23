@@ -438,6 +438,10 @@ impl Workbench {
         let (scheme, ref path) = uri_parts(uri)?;
         let Some(model) = self.editors.model_mut(scheme, path) else { return Ok(json!(false)) };
         model.mark_saved();
+        // The next save compares with the version the provider wrote.
+        if let Some(stat) = on_disk(scheme).then(|| super::text_files::stat(path)).flatten() {
+            self.text_files.stats.insert((scheme.to_string(), path.to_path_buf()), stat);
+        }
         let model = self.editors.model(scheme, path).expect("just saved");
         self.host.send_saved(&self.editors, model, true);
         cx.notify();
