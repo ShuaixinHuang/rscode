@@ -227,14 +227,17 @@ fn stored_folders(configured: &[Value], workspace_file: &Path) -> Vec<(Workspace
             (Some(""), _) => None,
             (Some(path), _) => Some(local_folder(resolve(relative_to, path), name)),
             (None, Some(uri)) if uri.starts_with("file://") && cfg!(windows) => Uri::parse(uri).ok().map(|uri| local_folder(PathBuf::from(uri.fs_path()), name)),
-            (None, Some(uri)) if uri.starts_with("file://") => uri.strip_prefix("file://").map(|rest| local_folder(PathBuf::from(percent_decode(&rest[rest.find('/').unwrap_or(rest.len())..])), name)),
-            // `URI.parse`, its path made absolute.
+            // workspaces.ts `toWorkspaceFolders`: parse the authority, path, query and fragment separately.
             (None, Some(uri)) => Uri::parse(uri).and_then(|uri| match uri.path.starts_with('/') {
                 true => Ok(uri),
                 false => uri.with(|uri| uri.path = format!("/{}", uri.path)),
             }).ok().map(|uri| {
                 let name = name.map(str::to_owned).unwrap_or_else(|| uri.basename_or_authority().to_owned());
                 WorkspaceFolder::new(uri, name)
+            }).or_else(|| {
+                // Keep the Unix fallback for paths with too many leading slashes for URI.parse.
+                let path = uri.strip_prefix("file://").filter(|path| !cfg!(windows) && path.starts_with("//"))?;
+                Some(local_folder(PathBuf::from(percent_decode(path)), name))
             }),
             (None, None) => None,
         };
@@ -427,6 +430,24 @@ mod tests {
             pairs(&[("/src/test2", "test2"), ("/src/test3", "test3"), ("/abc/test1", "test1")])
         );
         assert_eq!(folders(json!([{ "path": "../other/./x" }, { "uri": "file:///a%20b/c" }])), pairs(&[("/other/x", "x"), ("/a b/c", "c")]));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn workspace_file_uris_keep_the_host_and_separate_query_and_fragment() {
+        let configured = json!([
+            { "uri": "file://build/share/code" },
+            { "uri": "file:///share/code" },
+            { "uri": "file:///src/a%3Fb%23c?x#revision" }
+        ]);
+        let read = to_workspace_folders(configured.as_array().unwrap(), Path::new("/src/test.code-workspace"));
+        assert_eq!(read.len(), 3);
+        assert_eq!(read[0].uri().authority, "build");
+        assert_eq!(read[0].fs_path().to_str(), Some("//build/share/code"));
+        assert_eq!(read[1].fs_path(), Path::new("/share/code"));
+        assert_eq!(read[2].fs_path(), Path::new("/src/a?b#c"));
+        assert_eq!(read[2].name, "a?b#c");
+        assert_eq!((read[2].uri().query.as_str(), read[2].uri().fragment.as_str()), ("x", "revision"));
     }
 
     #[test]
