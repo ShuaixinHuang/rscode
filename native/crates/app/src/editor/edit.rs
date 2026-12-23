@@ -1488,7 +1488,8 @@ pub(super) fn document_offset(lines: &[String], eol_len: usize, position: Positi
 pub(super) fn document_position(lines: &[String], eol_len: usize, mut offset: usize) -> Position {
     for (index, line) in lines.iter().enumerate() {
         let length = line.encode_utf16().count();
-        if offset <= length || index == lines.len() - 1 {
+        // A tracked offset between CR and LF belongs to the preceding line, as in Utf16Offsets::line_and_column.
+        if offset < length + eol_len || index == lines.len() - 1 {
             return Position::new(index, char_column(line, offset.min(length)));
         }
         offset -= length + eol_len;
@@ -1664,6 +1665,21 @@ pub(super) mod tests {
         let change = editor.delete_left(&word_operations::NO_AUTO_CLOSING).unwrap();
         assert_eq!(text(&editor), "h\na\nbx");
         assert_eq!((change.changes[0].start_column, change.changes[0].end_column, change.changes[0].range_length), (2, 5, 3));
+    }
+
+    #[test]
+    fn tracked_offset_in_a_line_ending_stays_at_the_end_of_the_line() {
+        for (eol, text, offset) in [("\r\n", "x\ny", 2), ("\r\n", "😀\ny", 3), ("\n", "x\ny", 1)] {
+            let mut editor = editor("abcd", eol);
+            let change = editor.execute_edits(vec![(at(0, 0), at(0, 4), text.into(), false)], None, EditReason::Unknown("test")).unwrap();
+            let [_, end] = track_decoration([0, offset], &change);
+            assert_eq!(end, offset);
+            let model = editor.text_model();
+            let position = |offset| document_position(&model.document.lines, eol.len(), offset);
+            assert_eq!(position(end), at(0, 1));
+            assert_eq!(position(end), model.position_at(end));
+            assert_eq!(position(end + 1), at(1, 0));
+        }
     }
 
     #[test]
