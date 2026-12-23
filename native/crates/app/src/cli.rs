@@ -96,8 +96,7 @@ pub fn main(process_args: Vec<String>, working_dir: &Path, app_root: &Path) -> i
             }
         }
     }
-    let reads_stdin = parsed.positional.iter().any(|arg| arg == "-");
-    argv.retain(|arg| arg != "-");
+    let reads_stdin = take_stdin_arg(&mut argv, &parsed.positional);
     let mut stdin_file = None;
     let mut stdin_reader = None;
     let piped_stdin = !std::io::stdin().is_terminal();
@@ -155,6 +154,15 @@ pub fn main(process_args: Vec<String>, working_dir: &Path, app_root: &Path) -> i
         let _ = child.wait();
     }
     0
+}
+
+/// cli.ts `hasReadStdinArg`: a dash consumed by a string option is part of the app's arguments.
+fn take_stdin_arg(argv: &mut Vec<String>, positional: &[String]) -> bool {
+    let reads_stdin = positional.iter().any(|arg| arg == "-");
+    if reads_stdin {
+        argv.retain(|arg| arg != "-");
+    }
+    reads_stdin
 }
 
 fn child_env(vars: impl IntoIterator<Item = (String, String)>, cwd: &Path) -> Vec<(String, String)> {
@@ -452,6 +460,23 @@ mod tests {
         assert!(!is_cli(true, &["rscode", "--new-window", "/home/me/project"]));
         assert!(!is_cli(true, &["rscode"]));
         assert!(!is_cli(false, &["rscode", "/usr/share/rscode/resources/app/out/cli.js"]));
+    }
+
+    #[test]
+    fn only_a_positional_dash_requests_stdin() {
+        for option in ["profile", "user-data-dir"] {
+            let mut args = vec![format!("--{option}"), "-".to_owned(), "main.rs".to_owned()];
+            let parsed = crate::argv::parse_and_validate(&args).unwrap().0;
+            assert!(!super::take_stdin_arg(&mut args, &parsed.positional));
+            let forwarded = crate::argv::parse_and_validate(&args).unwrap().0;
+            assert_eq!(forwarded.string(option), Some("-"));
+            assert_eq!(forwarded.positional, ["main.rs"]);
+        }
+
+        let mut args = ["--wait", "-", "main.rs"].map(String::from).to_vec();
+        let parsed = crate::argv::parse_and_validate(&args).unwrap().0;
+        assert!(super::take_stdin_arg(&mut args, &parsed.positional));
+        assert_eq!(args, ["--wait", "main.rs"]);
     }
 
     #[test]
