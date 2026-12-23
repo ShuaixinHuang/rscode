@@ -307,6 +307,13 @@ fn issue_53415_non_word_matches_line_break() {
 }
 
 #[test]
+fn find_regex_joins_utf16_surrogate_escapes() {
+    assert_find_matches("x\u{1f4bb}\u{1f4bb}y", r"\uD83D\udcbb+", true, true, None, &[[1, 2, 1, 4]]);
+    assert_find_matches("a\u{1f4bb}", r"[\uD83D\uDCBB]", true, true, None, &[[1, 2, 1, 3]]);
+    assert_find_matches(r"\uD83D\uDCBB", r"\\uD83D\\uDCBB", true, true, None, &[[1, 1, 1, 13]]);
+}
+
+#[test]
 fn simple_find_using_unicode_escape_sequences() {
     assert_find_matches(REGULAR_TEXT, "\\u{0066}\\u006f\\u006F", true, false, None, &[[1, 14, 1, 17], [1, 44, 1, 47], [2, 22, 2, 25], [2, 48, 2, 51], [4, 59, 4, 62]]);
     // Not upstream: the escape rewrite must not slice inside a multi-byte char.

@@ -100,8 +100,19 @@ fn unicode_escapes_as_hex(source: &str) -> String {
         };
         match hex {
             Some((hex, length)) if !hex.is_empty() => {
-                result.push_str(&format!("\\x{{{hex}}}"));
-                rest = &after[length..];
+                // With the Unicode flag JavaScript treats two adjacent UTF-16 surrogate
+                // escapes as one atom, including inside a character class or before a quantifier.
+                if length == 4
+                    && let Some(next) = after[length..].strip_prefix("\\u").and_then(|s| s.get(..4))
+                    && let (Ok(high @ 0xd800..=0xdbff), Ok(low @ 0xdc00..=0xdfff)) = (u32::from_str_radix(hex, 16), u32::from_str_radix(next, 16))
+                {
+                    let scalar = 0x10000 + ((high - 0xd800) << 10) + (low - 0xdc00);
+                    result.push_str(&format!("\\x{{{scalar:x}}}"));
+                    rest = &after[length + 6..];
+                } else {
+                    result.push_str(&format!("\\x{{{hex}}}"));
+                    rest = &after[length..];
+                }
             }
             _ => {
                 let escape = rest.chars().take(2).map(char::len_utf8).sum();
