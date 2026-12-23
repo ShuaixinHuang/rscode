@@ -1,7 +1,7 @@
 //! The text a snippet inserts and its first tab stop (snippetParser.ts, snippetSession.ts `adjustWhitespace`),
 //! for snippet_session.rs.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use super::Indentation;
@@ -172,11 +172,11 @@ fn take_while(chars: &[char], position: &mut usize, accept: impl Fn(char) -> boo
     chars[start..*position].iter().collect()
 }
 
-/// `parseFragment`: the first placeholder of an index with a value gives it to the empty ones of that index.
+/// `parseFragment`: the first placeholder of an index with a value gives it to all the others of that index.
 fn fill_in_placeholders(markers: &mut [Marker]) {
     let mut values = HashMap::new();
     collect_values(markers, &mut values);
-    fill(markers, &values);
+    fill(markers, &values, &mut HashSet::new());
 }
 
 fn collect_values(markers: &[Marker], values: &mut HashMap<u32, Vec<Marker>>) {
@@ -194,16 +194,26 @@ fn collect_values(markers: &[Marker], values: &mut HashMap<u32, Vec<Marker>>) {
     }
 }
 
-fn fill(markers: &mut [Marker], values: &HashMap<u32, Vec<Marker>>) {
+fn fill(markers: &mut [Marker], values: &HashMap<u32, Vec<Marker>>, defined: &mut HashSet<u32>) {
     for marker in markers {
         match marker {
-            Marker::Placeholder { index, children, .. } if children.is_empty() => {
-                if let Some(value) = values.get(index) {
-                    *children = value.clone();
-                }
+            Marker::Placeholder { index, children, .. } if *index != 0 && (children.is_empty() || !defined.insert(*index)) => {
+                fill_placeholder(*index, children, values, &mut HashSet::new());
             }
-            Marker::Placeholder { children, .. } | Marker::Variable { children, .. } => fill(children, values),
+            Marker::Placeholder { children, .. } | Marker::Variable { children, .. } => fill(children, values, defined),
             Marker::Text(_) | Marker::Choice(_) => {}
+        }
+    }
+}
+
+/// `fillInIncompletePlaceholder`: stop cycles on this path, but let siblings refer to the same placeholder.
+fn fill_placeholder(index: u32, children: &mut Vec<Marker>, values: &HashMap<u32, Vec<Marker>>, stack: &mut HashSet<u32>) {
+    let Some(value) = values.get(&index) else { return };
+    children.clone_from(value);
+    for child in children {
+        if let Marker::Placeholder { index, children, .. } = child && stack.insert(*index) {
+            fill_placeholder(*index, children, values, stack);
+            stack.remove(index);
         }
     }
 }
@@ -404,6 +414,22 @@ mod tests {
         assert_eq!(plain("a ${2:two} ${1:one}"), ("a two one".into(), 6..9));
         assert_eq!(plain("${1:x} and $1"), ("x and x".into(), 0..1));
         assert_eq!(plain("${1|yes,no|}!"), ("yes!".into(), 0..3));
+    }
+
+    #[test]
+    fn repeated_placeholders_inherit_the_first_default() {
+        // snippetParser.test.ts #31040
+        assert_eq!(plain("${1:foo}-abc-${1:bar}").0, "foo-abc-foo");
+        assert_eq!(plain("${1}-abc-${1:foo}").0, "foo-abc-foo");
+    }
+
+    #[test]
+    fn mirrored_placeholders_resolve_nested_defaults_and_stop_at_cycles() {
+        // snippetParser.test.ts #152553
+        assert_eq!(plain("${1:prog}: ${2:$1.cc} - $2").0, "prog: prog.cc - prog.cc");
+        assert_eq!(plain("${1:prog}: ${3:${2:$1.cc}.33} - $2 $3").0, "prog: prog.cc.33 - prog.cc prog.cc.33");
+        assert_eq!(plain("${1:$2.one} <> ${2:$1.two}").0, ".two.one.two.one <> .one.two.one.two");
+        assert_eq!(plain("${1:x} ${2:$1-$1} $2").0, "x x-x x-x");
     }
 
     #[test]
