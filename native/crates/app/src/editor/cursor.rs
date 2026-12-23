@@ -355,7 +355,7 @@ pub fn tab_text(line: &str, column: usize, indentation: Indentation) -> String {
     if !indentation.insert_spaces {
         return "\t".into();
     }
-    let visible = super::visible_column(line, column, indentation.tab_size);
+    let visible = visible_column_from_column(line, column, indentation.tab_size);
     " ".repeat(indentation.indent_size() - visible % indentation.indent_size())
 }
 
@@ -522,6 +522,14 @@ mod tests {
         assert_eq!(delete_all_left_range(&text, Selection::caret(at(1, 0))), (at(0, 3), at(1, 0)));
         assert_eq!(delete_all_right_range(&text, Selection::caret(at(0, 1))), (at(0, 1), at(0, 3)));
         assert_eq!(delete_all_right_range(&text, Selection::caret(at(0, 3))), (at(0, 3), at(1, 0)));
+    }
+
+    #[test]
+    fn tab_to_next_indent_uses_grapheme_columns() {
+        for (prefix, spaces) in [("e\u{301}", "   "), ("a\te\u{301}", "   "), ("👩‍💻", "  "), ("中", "  "), ("ab", "  "), ("☀", "  ")] {
+            assert_eq!(tab_text(prefix, prefix.chars().count(), SPACES_4), spaces, "{prefix:?}");
+        }
+        assert_eq!(tab_text("e\u{301}x", 2, Indentation { insert_spaces: false, ..SPACES_4 }), "\t");
     }
 
     #[test]
